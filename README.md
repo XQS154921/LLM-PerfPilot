@@ -6,6 +6,14 @@ A field guide and a portable agent skill for tuning local LLM inference. Find ou
 
 [Open the guide](skills/llm-perfpilot/references/guide.md) · [Run with an agent](skills/llm-perfpilot/SKILL.md) · [Inspect a real benchmark](examples/strata.md)
 
+## Default agent search
+
+The [agent instructions](skills/llm-perfpilot/SKILL.md) call for a thorough search within user constraints. Review 11 routes, combine promising settings, then check quality, long context and sustained performance. Switch routes when one parameter stops helping. Respect explicit time limits and plan-only requests.
+
+[Search and stopping rules](skills/llm-perfpilot/references/search.md) · [Ledger](skills/llm-perfpilot/templates/search.csv) · [Coverage checker](skills/llm-perfpilot/scripts/audit.py)
+
+From the repository root run `python skills/llm-perfpilot/scripts/audit.py PRIVATE_DIR/search.csv`. The empty template should list outstanding work and exit nonzero. This checks records without starting a model or certifying global optimality.
+
 ## Where to start
 
 | What you notice | What to measure first |

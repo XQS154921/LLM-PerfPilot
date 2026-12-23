@@ -4,6 +4,7 @@
 
 - For inference tuning, load [SKILL.md](skills/llm-perfpilot/SKILL.md). 中文任务读取 [SKILL.zh-CN.md](skills/llm-perfpilot/SKILL.zh-CN.md)。Read only one language.
 - Follow the skill relative to its own directory. Keep benchmark artifacts and machine-specific settings outside the repository. 在技能目录下解析相对路径，实测产物和本机配置留在仓库外。
+- For benchmarks, follow the skill's search and stopping rules and run the coverage audit before delivery. 实测按技能的搜索和停止条件执行，交付前检查覆盖情况。
 
 ## Edit this repository · 维护仓库
 

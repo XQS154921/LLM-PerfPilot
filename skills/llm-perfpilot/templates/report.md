@@ -35,3 +35,11 @@
 | Post-deployment verification | | |
 
 - Backup identifier, restore steps, current live state and cleanup
+
+## Coverage and stopping evidence
+
+- [Ledger](search.csv) location, budget, noise and useful improvement threshold
+- Hypotheses, ranges, rejection or exclusion evidence per route, draft proposals, acceptances and additional memory
+- Original baseline, runner-up, combinations, ablations and last two gains or finite inventory
+- Correct-to-wrong changes, recoveries, repetition, truncation, thinking mode and failure reruns
+- Audit result, gap to target, stopping reason, outstanding work and next command

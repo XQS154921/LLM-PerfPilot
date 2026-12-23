@@ -6,6 +6,14 @@
 
 [阅读完整指南](skills/llm-perfpilot/references/guide.zh-CN.md) · [让 Agent 执行](skills/llm-perfpilot/SKILL.zh-CN.md) · [查看实测案例](examples/strata.zh-CN.md)
 
+## Agent 默认搜索范围
+
+使用 [Agent 入口](skills/llm-perfpilot/SKILL.zh-CN.md) 时，默认在用户约束内深入搜索。逐项检查 11 条路线，组合复测领先方案，再对照质量、长上下文和持续性能。某个参数不再提速时换方向。用户限定时长或只要方案时遵从用户要求。
+
+[搜索与停止条件](skills/llm-perfpilot/references/search.zh-CN.md) · [搜索表](skills/llm-perfpilot/templates/search.csv) · [覆盖检查脚本](skills/llm-perfpilot/scripts/audit.py)
+
+在仓库根目录运行 `python skills/llm-perfpilot/scripts/audit.py 私有目录/search.csv`。空表应列出待测项并返回非零。脚本检查记录，不启动模型，也不判定全局最优。
+
 ## 从现象入手
 
 | 你遇到的问题 | 优先测什么 |

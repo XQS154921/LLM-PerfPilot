@@ -82,7 +82,7 @@ State a prediction and one measurable signal for every change. Start with the sy
 
 **Drafting.** Compare plain decoding with supported MTP, DFlash, EAGLE, external draft models or prompt lookup. Verify model compatibility, vocabulary, source and checksum before adding weights. Prefer target-verified decoding. Test window sizes such as 2, 4 and 6 within engine limits. Check actual draft acceptance and net latency, including the memory displaced by the drafter. Validate reasoning, tool arguments and JSON again.
 
-**Interactions.** Keep the best two or three settings per stage. Recheck combinations that share memory, especially prompt chunks, expert cache and drafting. Stop when repeated improvements fall within normal variation. Prefer more resource headroom for close results. Report the best measured configuration for this workload.
+**Interactions.** A local plateau closes only that branch. Follow the [search and stopping rules](search.md) across other routes, interactions and reversed trials. Keep failed attempts.
 
 ### Where engines expose controls
 
