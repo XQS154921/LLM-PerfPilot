@@ -89,6 +89,7 @@ State a prediction and one measurable signal for every change. Start with the sy
 | Runtime family | Look for |
 | --- | --- |
 | llama.cpp and desktop wrappers such as Ollama or LM Studio | Offloaded layers, CPU threads, batch and microbatch, KV type, prompt cache, effective backend |
+| Basalt / DFlash2 | [Single-request MoE and long-context checks](basalt.md) |
 | Strata and other hybrid MoE runtimes | Expert placement, residency, worker pool, prefill borrowing, draft mode |
 | vLLM and SGLang | Scheduler, memory pool, prefix reuse, chunked prefill, parallelism, speculative configuration |
 | MLX and unified-memory runtimes | Working set, cache limits, quantized kernels, swap pressure |
