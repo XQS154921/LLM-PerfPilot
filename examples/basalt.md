@@ -66,3 +66,20 @@ Build [head.cu](basalt-rtx40/head.cu) like probe.cu above, substituting head for
 [Three paired restarts](basalt-q6.csv), modes 0/1, 1/0, 0/1. Run warm then sustain from requests.py with sustain capped at 768 tokens. Median decode rose from 58.4 to 62.5 tok/s, below the 8% promotion threshold. File-tier routing varied from 2.9 to 7.7 percent, so repeat under matched memory pressure before adopting. The two-row control reached 60.1 tok/s in one run. This comparison measures short input at 65536 capacity. Record the actual prompt length separately. Fixed seed disables stochastic drafting on this revision. Evaluate unseeded requests separately.
 
 One mode 1 check generated 1200 science tokens at 58.9 tok/s. Retrieval with 65049 input tokens returned all three values in 27 tokens at 38.2 tok/s. Appending the science question to the records from fixture(3823, 823) gave 65045 input and 384 output tokens in 8607 ms of decode, 39794 ms to first token, 62.5% expert hits and 17.0% file-tier routing. This answer began in English. A separate correct JSON answer had Markdown fences. These unpaired checks establish neither a near-capacity speedup nor unchanged language quality.
+
+## Reproduce the combined profile
+
+[Combined settings](basalt-rtx40/combined64k/config/Combined64K.json) target SC117 35B on Windows. Supply the weights, binaries and runtime locally.
+
+1. Build Basalt with both patches above in the same tree. Set `Q6_HOME` to the built source root containing bin/basalt.exe, serve, tools, data and uv.lock. Set `BASALT_HOME` to the compatible installation containing .venv/Scripts/python.exe. Omit the latter if the source tree has a working .venv. Ensure CUDA 13 DLLs are on PATH.
+2. Copy combined64k into the directory containing the model file and retain its config subdirectory. The JSON files resolve the model two levels above config. Adjust both model paths if needed. Run `启动模型（全能加速）.cmd --check` to validate, then double-click the launcher. It listens locally on port 18080. Ctrl+C stops it. After 300 idle seconds the next request reloads the model.
+3. A uses the stock engine with Fast64K.json. B uses the launcher with Combined64K.json. Restart in B/A/A/B/B/A order. Send warm, cn, code, combined-longform and root0 through root2 from [requests.py](basalt-rtx40/requests.py) per run. In fresh recheck processes send warm, qa and root0 through root17 to each arm, then long to B.
+
+In [six runs](basalt-rtx40/combined64k/runs.csv) and [request data](basalt-rtx40/combined64k/requests.csv), 极速 denotes A and 全能 denotes B. Medians across three runs use server decode rates and each run’s mean time to first content for the two repeated prefixes.
+
+|Mode|Chinese tok/s|Code tok/s|Long form tok/s|Repeated prefix ms|
+|---|---:|---:|---:|---:|
+|A|78.9|91.2|64.1|1044|
+|B|77.7|88.1|66.0|276|
+
+Repeated system prompts saw the largest gain. Only one code sample reached 99.5 tok/s. B retrieved all three values at 65049 input tokens and generated 27 tokens at 67.3 tok/s. Initial arithmetic scores were 9/9 for A and 8/9 for B. Rechecks scored 17/18 and 16/18. [Quality records](basalt-rtx40/combined64k/quality.csv) include off-topic answers. B wrapped JSON in Markdown fences. Multiple settings changed together, so this comparison cannot isolate a kernel effect.

@@ -1,0 +1,24 @@
+{
+  "server": {
+    "port": 18080,
+    "host": "127.0.0.1"
+  },
+  "version": 2,
+  "models": [
+    {
+      "prefill": 8192,
+      "max-running": 1,
+      "prompt-cache": 3,
+      "adapt-every": 4,
+      "checkpoint-pool-mib": 512,
+      "spec": 8,
+      "ple-row-cache": 65536,
+      "alias": "qwen4-35b",
+      "kv": "int8",
+      "ram-reserve-mib": 1536,
+      "gpu": 0,
+      "model": "../../Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated.basalt",
+      "max-context": 65536
+    }
+  ]
+}

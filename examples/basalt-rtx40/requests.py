@@ -17,7 +17,8 @@ cases = {
     "sustain": ("请详细解释光学、电磁学和量子物理的联系，写一篇三千字以上的中文科普文章，举出十个具体实例。", 1200, 0.75),
     "long": (fixture(3823, 823)[0], 128, 0),
 }
-for turn in range(6):
+cases["combined-longform"] = (cases["sustain"][0], 512, 0.75)
+for turn in range(18):
     cases[f"root{turn}"] = (f"{turn + 20} times 11? Reply only with the result.", 16, 0)
 
 

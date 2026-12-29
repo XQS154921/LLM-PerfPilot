@@ -66,3 +66,20 @@ nvcc -std=c++20 -arch=sm_89 -O3 -DNOMINMAX -DBASALT_ARCH_BELOW_SM90=1 -DBASALT_C
 [三组重启对照](basalt-q6.csv) 按 0/1、1/0、0/1 运行。用 requests.py 依次执行 warm 和 sustain，将后者上限改为 768 token。生成中位数从 58.4 提高到 62.5 token/s，未达 8% 默认替换门槛。文件层分流比例在 2.9% 到 7.7% 之间变化，采用前应在相近内存压力下复测。双行对照单次为 60.1 token/s。这里测的是容量 65536 下的短输入，实际输入长度需单独记录。该版本指定种子会禁用随机草稿采样，未指定种子的请求需要单独评估。
 
 一次模式 1 验证中，1200 token 科普生成速度为 58.9 token/s。65049 token 检索取回三个正确值，27 token 输出为 38.2 token/s。另用 fixture(3823, 823) 的记录部分接科普问题，65045 token 输入、384 token 输出，解码 8607 ms，首字 39794 ms，专家命中 62.5%，文件层分流 17.0%。这次以英文开头，另一道 JSON 题正确但有 Markdown 围栏。没有满窗原版配对，不能推断满窗增益或语言质量不变。
+
+## 全能加速版复现
+
+[全能版配置](basalt-rtx40/combined64k/config/Combined64K.json)适用于 Windows 下的 SC117 35B。仓库不含权重、编译产物和运行环境。
+
+1. 按上文在同一份源码应用两个补丁，构建 Basalt。将环境变量 `Q6_HOME` 指向包含 bin/basalt.exe、serve、tools、data 和 uv.lock 的已编译源码根目录。将 `BASALT_HOME` 指向包含 .venv/Scripts/python.exe 的兼容 Basalt 安装目录。若源码目录已有可用的 .venv，可省略后者。确保 CUDA 13 所需 DLL 在 PATH 中。
+2. 将 combined64k 复制到模型文件所在目录下，保留 config 子目录。配置默认从 config 向上两级查找模型，也可在两个 JSON 中修改 model 路径。运行 `启动模型（全能加速）.cmd --check` 检查配置，再双击启动。端口为本机 18080，按 Ctrl+C 退出。空闲 300 秒卸载，下一次请求重新加载。
+3. A 用原版引擎和 Fast64K.json，B 用上述启动文件和 Combined64K.json。按 B/A/A/B/B/A 重启。每轮用 [requests.py](basalt-rtx40/requests.py) 依次发送 warm、cn、code、combined-longform、root0 至 root2。另起进程复核时两组均发 warm、qa、root0 至 root17，全能版末尾再发 long。
+
+[六轮结果](basalt-rtx40/combined64k/runs.csv)与[逐请求数据](basalt-rtx40/combined64k/requests.csv)中，极速为 A，全能为 B。三轮中位数如下，生成速度取服务端整段结果，固定前缀首字取每轮后两次的平均值再取中位数。
+
+|模式|中文 token/s|代码 token/s|长文 token/s|固定前缀首字 ms|
+|---|---:|---:|---:|---:|
+|极速|78.9|91.2|64.1|1044|
+|全能|77.7|88.1|66.0|276|
+
+主要收益是重复使用系统提示时减少等待。99.5 token/s 仅为一次代码生成。B 在 65049 token 输入时正确检索三个值，27 token 输出为 67.3 token/s。首轮系列算术 A 和 B 分别答对 9/9 和 8/9，另行复核为 17/18 和 16/18。[错误记录](basalt-rtx40/combined64k/quality.csv)保留了答非所问的情况。B 的 JSON 答案有 Markdown 围栏。测试同时改变多个设置，无法单独归因于某一算子。
