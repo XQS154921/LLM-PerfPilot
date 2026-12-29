@@ -1,0 +1,27 @@
+diff --git a/src/kernels/cuda/native_mmvq_staged.cuh b/src/kernels/cuda/native_mmvq_staged.cuh
+index a31d0c0..81f7b58 100644
+--- a/src/kernels/cuda/native_mmvq_staged.cuh
++++ b/src/kernels/cuda/native_mmvq_staged.cuh
+@@ -189,6 +189,22 @@ void launch_multi_n(const void* weights, const void* x_q8_1, float* y, int n_in,
+         return;
+     }
+     if constexpr (std::is_same_v<F, Q6KTraits>) {
++        if constexpr (NCOLS >= 5 && NCOLS <= 8) {
++            if (n_in == 2048 && n_out >= 100000) {
++                static const int mode = [] { const char* v = std::getenv("BASALT_Q6_TILE"); return v ? std::atoi(v) : 0; }();
++                if (mode == 1) {
++                    constexpr int rows = kStagedWarps * kStagedRowsPerWarp;
++                    launch_pdl(native_q6_k_staged_kernel<NCOLS, 8>, dim3(unsigned((n_out + rows - 1) / rows)),
++                               dim3(WARP, kStagedWarps), 0, s, w, x, y, n_out);
++                    return;
++                }
++                if (mode == 2) {
++                    launch_pdl(native_mmvq_multi_kernel<F, NCOLS, WARPS, 2>, dim3(unsigned((n_out + 1) / 2)),
++                               dim3(WARP, WARPS), 0, s, w, x, y, n_in, n_out);
++                    return;
++                }
++            }
++        }
+         if (launch_q6_k_staged<NCOLS>(weights, x_q8_1, y, n_in, n_out, s)) return;
+     }
+     if constexpr (std::is_same_v<F, Q4KTraits> || std::is_same_v<F, Q5KTraits>) {

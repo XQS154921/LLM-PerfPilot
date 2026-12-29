@@ -54,3 +54,15 @@ nvcc -std=c++20 -arch=sm_89 -O3 -DNOMINMAX -DBASALT_ARCH_BELOW_SM90=1 -DBASALT_C
 ~~~
 
 [18 requests toggling fusion in one binary](basalt-fusion.csv). Restart in original, fused, fused, original, original, fused order and run warm, cn, code, repeat. Log markers confirmed dispatch. Median decode went from 83.0 to 82.1 tokens/s and median request time from 3371 to 3401 ms. Microsecond savings occur once per draft window. The experiment shows no end-to-end gain. Keep the stock engine. Binary SHA256 844C4CC8CC7B02B51748F7F8827A05118C11CB10D5FABECD5403072DA61646AC identifies this build only.
+
+## Q6_K output projection
+
+Use the same commit and build above. Apply [q6.patch](basalt-rtx40/q6.patch) alongside norm-q81.patch before compiling. Leave BASALT_ORIGINAL_NORM unset. Set BASALT_Q6_TILE in the server process environment before launch. Mode 0 keeps the reference, 1 selects shared input staging, 2 is a two-row control. Restart between modes. For exact multi-column Q6_K with 2048 inputs, at least 100000 rows and 5–8 columns, mode 1 extends the existing fused unpack, dot product and reduction kernel to eight blocks per row. The upstream dispatch stops at seven blocks. This preserves the four partial sums and their order. Other shapes retain the original dispatch.
+
+In a seven-second CUPTI sample during generation, the seven-column reference kernel ran 269 times for 936 ms in total. The median was 3.365 ms versus 2.232 ms for staging in a separate trace. These are GPU durations. Kernel overlap, tracing overhead, routing and draft acceptance prevent direct extrapolation to user throughput.
+
+Build [head.cu](basalt-rtx40/head.cu) like probe.cu above, substituting head for probe. Set the mode explicitly. [CUDA event results](basalt-rtx40/head.csv) in order 0/1/2/1/0 include the slower first run. Each row reports the median of 21 launches with synthetic data and a bitwise comparison to independent single-column calls. An initial harness used an invalid null stream and aborted before timing. The published probe uses an explicit stream.
+
+[Three paired restarts](basalt-q6.csv), modes 0/1, 1/0, 0/1. Run warm then sustain from requests.py with sustain capped at 768 tokens. Median decode rose from 58.4 to 62.5 tok/s, below the 8% promotion threshold. File-tier routing varied from 2.9 to 7.7 percent, so repeat under matched memory pressure before adopting. The two-row control reached 60.1 tok/s in one run. This comparison measures short input at 65536 capacity. Record the actual prompt length separately. Fixed seed disables stochastic drafting on this revision. Evaluate unseeded requests separately.
+
+One mode 1 check generated 1200 science tokens at 58.9 tok/s. Retrieval with 65049 input tokens returned all three values in 27 tokens at 38.2 tok/s. Appending the science question to the records from fixture(3823, 823) gave 65045 input and 384 output tokens in 8607 ms of decode, 39794 ms to first token, 62.5% expert hits and 17.0% file-tier routing. This answer began in English. A separate correct JSON answer had Markdown fences. These unpaired checks establish neither a near-capacity speedup nor unchanged language quality.

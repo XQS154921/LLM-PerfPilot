@@ -1,0 +1,7 @@
+config,workload,case_id,trial,input_tokens,reused_tokens,output_tokens,prefill_ms,decode_ms,ttft_ms,total_ms,status
+baseline,chat,sustain,1,48,0,768,450,13152,558,13639,ok
+baseline,chat,sustain,2,48,0,768,469,13038,559,13521,ok
+baseline,chat,sustain,3,48,0,768,587,14554,686,15157,ok
+candidate,chat,sustain,1,48,0,768,477,12277,560,12769,ok
+candidate,chat,sustain,2,48,0,768,443,12282,529,12741,ok
+candidate,chat,sustain,3,48,0,768,503,12649,606,13167,ok
