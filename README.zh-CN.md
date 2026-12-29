@@ -4,7 +4,7 @@
 
 一份本地大模型推理优化指南，也是一套可移植的 Agent 技能。先查清模型慢在哪里，每次验证一项改动，再从质量和稳定性都达标的配置中选出最快的一组。
 
-[阅读完整指南](skills/llm-perfpilot/references/guide.zh-CN.md) · [让 Agent 执行](skills/llm-perfpilot/SKILL.zh-CN.md) · [查看实测案例](examples/strata.zh-CN.md) · [单并发 MoE 与长上下文验收](skills/llm-perfpilot/references/basalt.zh-CN.md)
+[阅读完整指南](skills/llm-perfpilot/references/guide.zh-CN.md) · [让 Agent 执行](skills/llm-perfpilot/SKILL.zh-CN.md) · [查看实测案例](examples/strata.zh-CN.md) · [单并发 MoE 与长上下文验收](skills/llm-perfpilot/references/basalt.zh-CN.md) · [Basalt 算子融合与缓存实测](examples/basalt.zh-CN.md)
 
 ## Agent 默认搜索范围
 

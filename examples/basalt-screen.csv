@@ -1,0 +1,24 @@
+tag,change,status,cn_tps,code_tps,repeat_tps
+base,default,ok,79.7,101.4,81.0
+base,default,ok,88.7,95.7,83.0
+w6,pool-workers=6,ok,73.8,89.4,79.1
+k5,kv=k8v5,ok,79.7,87.1,80.8
+pf,prefill=2048,ok,87.7,90.8,78.4
+s6,spec=6,ok,78.4,92.0,75.9
+w8,pool-workers=8,ok,73.0,83.5,74.5
+k4,kv=k8v4,ok,68.3,91.9,78.6
+noL,suffix-draft=0,ok,73.0,86.3,83.0
+s4,spec=4,ok,79.2,85.7,78.3
+w4,pool-workers=4,ok,67.0,85.0,73.1
+s0,spec=0,ok,59.3,60.5,62.9
+base2,default,ok,75.6,87.2,82.6
+v24,draft-vocab=v24000.bin,unsupported,,,
+v49,draft-vocab=v49152.bin,unsupported,,,
+v65,draft-vocab=v65536.bin,unsupported,,,
+v32,draft-vocab=v32768.bin,unsupported,,,
+combo,adapt-every=2 prefill=2048 adapt-swaps=48,ok,81.0,88.1,77.0
+fast1,adapt-every=1 adapt-swaps=32,ok,79.5,103.6,78.2
+sw48,adapt-swaps=48,ok,73.5,90.9,75.8
+w10,pool-workers=10,ok,73.8,88.3,78.5
+adapt8,adapt-every=8,ok,75.9,78.8,89.0
+mix,pool-workers=10 adapt-every=2 prefill=4096,ok,78.4,88.2,78.0

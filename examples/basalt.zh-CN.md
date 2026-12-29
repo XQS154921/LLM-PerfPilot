@@ -1,0 +1,56 @@
+# 在 8 GiB 显卡上测 Qwen4 35B 的缓存和算子融合
+
+[English](basalt.md) · **简体中文** · [首页](../README.zh-CN.md)
+
+## 先看工作负载
+
+Windows 笔记本，i7-13650HX，24 GB RAM，RTX 4060 Laptop 8 GiB。[Basalt RTX40 v0.3.20](https://github.com/FahadAlAlawi/Basalt-RTX40/tree/3f264bd2ce4de8a6a1c548f5478ee3c6b24f3e47)，SC117 GSQ-RCO IQ3_XXS，模型包 SHA256 为 6C22848EF2544514E63B8FE0537E75604972FA3DCAD5DEBA29B7822B5C98776D。max-running 1、max-context 65536、INT8 KV、DFlash2 严格验证窗口 8、prefill 8192、adapt-every 4、prompt-cache 3、checkpoint-pool-mib 512、ple-row-cache 65536、ram-reserve-mib 1536，自动选择 13 个工作线程。测试思考关闭，其他应用照常运行。参考 [engine-tuning-kit](https://github.com/1314521gjy/engine-tuning-kit/tree/54ce0cc398690451c25be5548e5336b2d5ea2902) 的投机解码与分层思路，以下为本机数据。
+
+| 指标中位数 | A 原极速 | B 根检查点 256 | C 再关后缀复制 |
+|---|---:|---:|---:|
+| 普通生成，token/s | 86.0 | 82.3 | 81.9 |
+| 固定系统消息首问首字，ms | 880 | 1030 | 1027 |
+| 后五问首字，ms | 809 | 213 | 204 |
+| 后五问复用 token | 0 | 1424 | 1424 |
+| 六问总耗时，ms | 5240 | 2440 | 2374 |
+| 数字答案严格匹配 | 18/18 | 17/18 | 18/18 |
+
+B 只改 prompt-cache-root 从 2048 到 256。C 在 B 上设置 suffix-draft 0，保留 DFlash2。固定系统消息反复使用时才有明显收益。首问更慢，普通生成没有改善。B 有一次输出了背景记录，初筛原版也出现过同类错误。样本不足以证明关闭复制提高质量。不要据此替换所有场景的默认配置。
+
+[普通请求 B](basalt-chat.csv) · [普通请求 C](basalt-chat-copy-off.csv) · [前缀 B](basalt-prefix.csv) · [前缀 C](basalt-prefix-copy-off.csv) · [初筛与拒绝项](basalt-screen.csv)
+
+## 复现与限制
+
+从仓库根目录运行。第一条只输出请求 JSON。经本机授权客户端逐次发送。每轮新进程，执行 warm、cn、code、repeat，再依次 root0 至 root5。root 请求每次只发相同系统消息和一个新问题。Python 3.12，seed 823，普通输出上限 256，温度 0.75。基准 A 与 B 启动顺序为 A1 B1 B2 A2 A3 B3，随后追加 C1 C2 C3，C 与 A 共享对照，时间漂移可能影响差异。普通请求从引擎记录生成时间，首字与总耗时来自客户端。前缀测试每次输入 1447 token，status 表示传输是否成功，另核对答案。初筛每行依次三例，第二行 base 是同进程第二轮。初筛 a2 与 A2 在 Windows 同名，独立记录被覆盖，未计入汇总。
+
+~~~sh
+python examples/basalt-rtx40/requests.py cn
+python skills/llm-perfpilot/scripts/compare.py examples/basalt-chat-copy-off.csv
+python skills/llm-perfpilot/scripts/prefix.py examples/basalt-prefix-copy-off.csv
+~~~
+
+基准与 B3、C3 另测 qa、sustain、long。三者在 65049 token 输入下都找回三个数字，B3 和 C3 带键名，未通过只输出值的格式要求。三者的 JSON 值正确但带代码围栏。基准持续生成 1200 token 为 71.9 token/s。初筛关闭草稿约 60–63 token/s。四种 draft-vocab 大小均因缺少 head_i8 而被拒绝，不能视为有效跑分。
+
+## 单独检验算子融合
+
+在干净源码副本上使用 [补丁](basalt-rtx40/norm-q81.patch)，保留[原项目许可](basalt-rtx40/LICENSE)。开发者命令行环境使用 MSVC 14.44、CUDA 13.0.2 和 Ninja。
+
+~~~sh
+git apply --check /path/to/norm-q81.patch
+git apply /path/to/norm-q81.patch
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBASALT_MODELS=qwen4exp -DBASALT_PYTHON_ENV=OFF -DBASALT_CUDA_RUNPATH=OFF -DCMAKE_CUDA_ARCHITECTURES=89
+cmake --build build --target basalt -j 5
+~~~
+
+限定 DFlash2 单路、宽度 2048、完整词表路径。归一化后的 FP32 值直接量化为 Q8_1，选择器仍使用 BF16。设置环境变量 BASALT_ORIGINAL_NORM=1 可切回原路径，取消该变量打开融合。每次切换须重启并核对引擎日志。其他形状和多路批次保持原实现。
+
+[CUDA 测试](basalt-rtx40/probe.cu) 对比 1–8 行、带或不带首行跳过，12 组输入共 180 次，两份输出逐字节一致。[四次微基准](basalt-rtx40/kernel.csv) 每次按相同种子重复，交替测量 CUDA Graph，每个计时样本 50 次操作 × 100 次重放。七行不跳过时，各轮原路径中位数 3.25–4.57 微秒，融合后 2.09–2.84 微秒。编译负载与 GPU 频率可能波动。
+
+前四次局部测速使用独立提取的归一化代码和引擎量化库。另用完整构建的库复核 180 组结果。将 probe.cu 放入源码根目录后，在该目录运行下列命令。
+
+~~~sh
+nvcc -std=c++20 -arch=sm_89 -O3 -DNOMINMAX -DBASALT_ARCH_BELOW_SM90=1 -DBASALT_CUDA_CC=89 -DNDEBUG -Xcompiler=/Zc:__cplusplus,/Zc:preprocessor,/MT,/utf-8,/EHsc -Iinclude probe.cu build/window_gemm.lib build/kernels.lib build/kernels_cpu.lib build/core.lib build/platform.lib build/kernels_tile.lib -o probe.exe
+.\probe.exe
+~~~
+
+[同一可执行文件开关融合的 18 条对照](basalt-fusion.csv)。以原路径、融合、融合、原路径、原路径、融合的顺序重启，逐轮 warm、cn、code、repeat。日志标记确认实际路径。融合前后生成中位数为 83.0 和 82.1 token/s，整次请求中位数为 3371 和 3401 ms。局部节省只有微秒级，每个草稿窗口只执行一次，端到端收益未证实。建议保留原版。二进制 SHA256 为 844C4CC8CC7B02B51748F7F8827A05118C11CB10D5FABECD5403072DA61646AC，仅用于标识本次构建。

@@ -4,7 +4,7 @@
 
 A field guide and a portable agent skill for tuning local LLM inference. Find out why a model feels slow, change one thing at a time, and keep the fastest configuration that passes your quality and stability checks.
 
-[Open the guide](skills/llm-perfpilot/references/guide.md) · [Run with an agent](skills/llm-perfpilot/SKILL.md) · [Inspect a real benchmark](examples/strata.md) · [Single-request MoE and long-context checks](skills/llm-perfpilot/references/basalt.md)
+[Open the guide](skills/llm-perfpilot/references/guide.md) · [Run with an agent](skills/llm-perfpilot/SKILL.md) · [Inspect a real benchmark](examples/strata.md) · [Single-request MoE and long-context checks](skills/llm-perfpilot/references/basalt.md) · [Basalt fusion and prefix tests](examples/basalt.md)
 
 ## Default agent search
 

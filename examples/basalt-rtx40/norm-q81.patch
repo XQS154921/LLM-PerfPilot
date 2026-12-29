@@ -1,0 +1,132 @@
+diff --git a/include/basalt/kernels/window_gemm.hpp b/include/basalt/kernels/window_gemm.hpp
+index 136793c..ed346a6 100644
+--- a/include/basalt/kernels/window_gemm.hpp
++++ b/include/basalt/kernels/window_gemm.hpp
+@@ -37,6 +37,7 @@ std::size_t act_bytes(int64_t K);
+ void pack(const float* x, int64_t ld_x, int64_t K, int T, void* act, void* stream);
+ /// The RMS norm of rows 0..T-1 of x ([T][K], weights w, any offset folded) packed into `act`; with `xn` the normed fp32
+ /// rows too (bitwise rms_norm_rows; the BF16 overload reads BF16 rows, a BF16 residual, widened).
++void norm_q81_2048(const float* x, const float* w, float eps, int T, void* act, void* q, void* stream, bool skip_first = false);
+ void norm_pack(const float* x, const float* w, float eps, int64_t K, int T, void* act, float* xn, void* stream);
+ void norm_pack(const uint16_t* x, const float* w, float eps, int64_t K, int T, void* act, float* xn, void* stream);
+ /// The device scratch for split-K sums (not FP8), sized with workspace_need over every call a model makes.
+diff --git a/src/kernels/cuda/window_gemm.cu b/src/kernels/cuda/window_gemm.cu
+index 4d88543..0f14da8 100644
+--- a/src/kernels/cuda/window_gemm.cu
++++ b/src/kernels/cuda/window_gemm.cu
+@@ -2,6 +2,7 @@
+ // dispatch to the kernel instantiations (window_gemm_f8.cu, window_gemm_nvfp4.cu).
+ // Adapted from Infernix (Ian Ranson and contributors), Apache-2.0: see THIRD_PARTY_LICENSES.
+ #include "window_gemm_kernels.hpp"
++#include "basalt/kernels/q8_1_fm.cuh"
+
+ #include <cuda.h>
+ #include <cuda_bf16.h>
+@@ -170,6 +171,35 @@ __global__ void __launch_bounds__(kPackVecThreads) norm_pack_bf16_vec8_kernel(co
+ // A row of up to kPackHeld values a thread: its weights are read before the wait (they are constant) and its values once,
+ // kept in registers for the second pass; longer rows loop.  The sums and products are rms_norm_rows' in its order.
+ constexpr int kPackHeld = 16;
++// One full warp per Q8_1 block. Keep the original RMS reduction order and
++// quantize FP32 values directly, before rounding the selector input to BF16.
++__global__ void __launch_bounds__(kPackThreads) norm_q81_2048_kernel(
++    const float* x, const float* w, float eps, uint16_t* out, Q81Fm* q, int skip) {
++    constexpr int K = 2048;
++    static_assert(kPackThreads == 512 && sizeof(Q81Fm) == 36);
++    __shared__ float scratch[kPackThreads / 32];
++    pdl_launch_dependents();
++    const int t = threadIdx.x, start = blockIdx.x * K + t;
++    float weights[4], values[4];
++#pragma unroll
++    for (int j = 0; j < 4; ++j) weights[j] = w[t + j * kPackThreads];
++    pdl_wait();
++    float ss = 0.0f;
++#pragma unroll
++    for (int j = 0; j < 4; ++j) {
++        values[j] = x[start + j * kPackThreads];
++        ss = fmaf(values[j], values[j], ss);
++    }
++    const float inv = rsqrtf(block_sum(ss, scratch) / (float) K + eps);
++#pragma unroll
++    for (int j = 0; j < 4; ++j) {
++        const int i = start + j * kPackThreads;
++        const float v = values[j] * inv * weights[j];
++        out[i] = bf16_bits(v);
++        if (i >= skip) q8_1_store_fm(v, q, (i - skip) / 32, t & 31);
++    }
++}
++
+ template <class X, int FixedK = 0>
+ __global__ void __launch_bounds__(kPackThreads) norm_pack_kernel(const X* x, const float* __restrict__ w, float eps,
+                                                                  int64_t K, uint16_t* out, float* xn) {
+@@ -419,6 +449,13 @@ void pack(const float* x, int64_t ld_x, int64_t K, int T, void* act, void* strea
+     check("window gemm: pack");
+ }
+
++void norm_q81_2048(const float* x, const float* w, float eps, int T, void* act, void* q, void* stream, bool skip_first) {
++    if (T <= 0) return;
++    launch_pdl(norm_q81_2048_kernel, dim3(T), dim3(kPackThreads), 0, (cudaStream_t) stream,
++               x, w, eps, (uint16_t*) act, (Q81Fm*) q, skip_first ? 2048 : 0);
++    check("window gemm: norm_q81_2048");
++}
++
+ void norm_pack(const float* x, const float* w, float eps, int64_t K, int T, void* act, float* xn, void* stream) {
+     if (T <= 0) return;
+     launch_pdl(norm_pack_kernel<float>, dim3(T), dim3(kPackThreads), 0, (cudaStream_t) stream, x, w, eps, K, (uint16_t*) act, xn);
+diff --git a/src/models/qwen4exp/decode/dflash2.cpp b/src/models/qwen4exp/decode/dflash2.cpp
+index 1678551..f43072b 100644
+--- a/src/models/qwen4exp/decode/dflash2.cpp
++++ b/src/models/qwen4exp/decode/dflash2.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ // src/models/qwen4exp/decode/dflash2.cpp - the DFlash2 drafter's runtime: bind, commit, draft and take.
+ #include "basalt/models/qwen4exp/decode/dflash2.hpp"
+
+@@ -478,15 +479,26 @@ void Dflash2Drafter::post_attn(int l, cudaStream_t s) {
+ }
+
+ // rows 1 .. B - 1: the head's candidates, the selector's projection, one path through them
++static bool use_norm_q81() {
++    static const bool enabled = [] {
++        const bool on = std::getenv("BASALT_ORIGINAL_NORM") == nullptr;
++        basalt::log::info("basalt dflash2", "2048 norm + Q8_1 path: %s", on ? "fused" : "original");
++        return on;
++    }();
++    return enabled;
++}
++
+ void Dflash2Drafter::head_pick(cudaStream_t s, const kernels::CandidateDraw* draw_in) {
+     const int D1 = c_.block - 1;
+     const int64_t N = n_embd_;
+-    wg::norm_pack(x_ + N, norm_, c_.eps, N, D1, act_, xn_, s);
++    const bool fuse = !topk_scr_ && N == 2048 && use_norm_q81();
++    if (fuse) wg::norm_q81_2048(x_ + N, norm_, c_.eps, D1, act_, hq_, s);
++    else wg::norm_pack(x_ + N, norm_, c_.eps, N, D1, act_, xn_, s);
+     if (topk_scr_ != nullptr) {
+         kernels::head_topk::run(static_cast<const uint16_t*>(act_), D1, D1, D1, i8_planes_, i8_scales_, vocab_map_.map(),
+                                 vocab_map_.on() ? vocab_map_.rows() : n_vocab_, lp_, kernels::kLogprobStride, topk_scr_, s);
+     } else {
+-        kernels::native_quantize_q8_1(xn_, hq_, (int) N, D1, s);
++        if (!fuse) kernels::native_quantize_q8_1(xn_, hq_, (int) N, D1, s);
+         head_logits(hq_, D1, s);
+         kernels::row_logprobs(logits_, D1, (int) n_vocab_, picks_, c_.top_k, lp_, lp_scr_, s);
+     }
+@@ -755,7 +767,9 @@ bool Dflash2Drafter::emit_draft_pass(const int* sess, const int64_t* pos, int co
+         kernels::dyn_conv2_add(tmp_, dyn_ + 2 * groups, 4LL * groups, D.base_f + 2 * N, x_, RB, N, c_.conv_group, s, &segs);
+     }
+     // every row through the head's norm (rows 1 .. B - 1 of each block are the candidates), the selector's projection
+-    wg::norm_pack(x_, norm_, c_.eps, N, RB, act_, xn_, s);
++    const bool fuse_head = !topk_scr_ && N == 2048 && count == 1 && use_norm_q81();
++    if (fuse_head) wg::norm_q81_2048(x_, norm_, c_.eps, RB, act_, hq_, s, true);
++    else wg::norm_pack(x_, norm_, c_.eps, N, RB, act_, xn_, s);
+     {
+         const Mat* w[1] = {&sel_h_};
+         const int64_t r[1] = {c_.rank};
+@@ -768,7 +782,7 @@ bool Dflash2Drafter::emit_draft_pass(const int* sess, const int64_t* pos, int co
+     } else {   // the head's logits a block at a time (its rows are one block's)
+         for (int i = 0; i < count; ++i) {
+             const size_t r1 = (size_t) i * B + 1;
+-            kernels::native_quantize_q8_1(xn_ + r1 * N, hq_, (int) N, D1, s);
++            if (!fuse_head) kernels::native_quantize_q8_1(xn_ + r1 * N, hq_, (int) N, D1, s);
+             head_logits(hq_, D1, s);
+             kernels::row_logprobs(logits_, D1, (int) n_vocab_, picks_, c_.top_k, lp_ + r1 * kernels::kLogprobStride, lp_scr_, s);
+         }
